@@ -1,0 +1,80 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: products-db-password
+  labels:
+    app: widgetario
+    component: products-db
+    kubernetes.courselabs.co: hackathon
+type: Opaque
+stringData:
+  POSTGRES_PASSWORD: h4ckkath0n
+  PGPASSWORD: h4ckkath0n
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: products-db
+  labels:
+    app: widgetario
+    component: products-db
+    kubernetes.courselabs.co: hackathon
+spec:
+  clusterIP: None
+  selector:
+    app: widgetario
+    component: products-db
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: products-db
+  labels:
+    app: widgetario
+    component: products-db
+    kubernetes.courselabs.co: hackathon
+spec:
+  serviceName: products-db
+  replicas: 2
+  selector:
+    matchLabels:
+      app: widgetario
+      component: products-db
+  template:
+    metadata:
+      labels:
+        app: widgetario
+        component: products-db
+    spec:
+      containers:
+        - name: app
+          image: widgetario/products-db-replicated:21.03
+          env:
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          envFrom:
+            - secretRef:
+                name: products-db-password
+          ports:
+            - name: postgres
+              containerPort: 5432
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels:
+          app: widgetario
+          component: products-db
+          kubernetes.courselabs.co: hackathon
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: 50Mi
