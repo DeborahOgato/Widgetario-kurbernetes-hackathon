@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: build-config
+  namespace: infra
+
+data:
+  REGISTRY: docker.io
+  PULL_REGISTRY: docker.io
+  REPOSITORY: deborahogato

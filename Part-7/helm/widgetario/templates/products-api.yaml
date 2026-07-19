@@ -1,0 +1,106 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ .Release.Name }}-papi-db
+  labels:
+    app: widgetario
+    component: products-api
+type: Opaque
+stringData:
+  application.properties: |-
+    spring.jpa.database=POSTGRESQL
+    spring.datasource.platform=postgres
+    spring.datasource.url=jdbc:postgresql://{{ .Release.Name }}-pdb-0.{{ .Release.Name }}-pdb.{{ .Release.Namespace }}.svc.cluster.local:5432/postgres
+    spring.datasource.username=postgres
+    spring.datasource.password={{ .Values.pdbPassword }}
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-papi
+  labels:
+    app: widgetario
+    component: products-api
+spec:
+  type: ClusterIP
+  selector:
+    app: widgetario
+    component: products-api
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-papi
+  labels:
+    app: widgetario
+    component: products-api
+spec:
+  replicas: {{ .Values.papiReplicaCount }}
+  selector:
+    matchLabels:
+      app: widgetario
+      component: products-api
+
+  template:
+    metadata:
+      labels:
+        app: widgetario
+        component: products-api
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/path: "/actuator/prometheus"
+
+    spec:
+      automountServiceAccountToken: false
+
+      containers:
+      - name: app
+        image: {{ .Values.papiImage }}
+
+        ports:
+        - name: http
+          containerPort: 80
+
+        startupProbe:
+          httpGet:
+            path: /
+            port: http
+          periodSeconds: 10
+          failureThreshold: 12
+
+        readinessProbe:
+          httpGet:
+            path: /
+            port: http
+          periodSeconds: 20
+          failureThreshold: 1
+
+        livenessProbe:
+          httpGet:
+            path: /
+            port: http
+          periodSeconds: 30
+
+        resources:
+          requests:
+            cpu: 200m
+            memory: 300Mi
+          limits:
+            cpu: 500m
+            memory: 1Gi
+
+        volumeMounts:
+        - name: db-properties
+          mountPath: /app/config
+          readOnly: true
+
+      volumes:
+      - name: db-properties
+        secret:
+          secretName: {{ .Release.Name }}-papi-db

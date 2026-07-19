@@ -1,0 +1,23 @@
+# Images
+papiImage: widgetario/products-api:21.03
+pdbImage: widgetario/products-db-replicated:21.03
+sapiImage: widgetario/stock-api:21.03
+webImage: widgetario/web:21.03
+
+# Replica counts
+papiReplicaCount: 1
+pdbReplicaCount: 1
+sapiReplicaCount: 1
+webReplicaCount: 1
+
+# Health checks
+includeReadiness: true
+includeLiveness: true
+
+# Resource limits
+includeResources: true
+
+# Configuration
+pdbPassword: widgetario
+webTheme: light
+domainName: widgetario.local
