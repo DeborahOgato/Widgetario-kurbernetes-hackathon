@@ -1,17 +1,20 @@
 apiVersion: v1
 kind: Secret
 metadata:
-  name: {{ .Release.Name }}-web-api
+  name: {{ .Release.Name }}-web-apiconfig
+  labels:
+    app: {{ .Release.Name }}
+    component: web
 type: Opaque
 stringData:
   api.json: |-
     {
       "Widgetario": {
         "ProductsApi": {
-          "Url": "http://{{ .Release.Name }}-papi/products"
+          "Url": "http://{{ .Release.Name }}-papi.{{ .Release.Namespace }}.svc.cluster.local/products"
         },
         "StockApi": {
-          "Url": "http://{{ .Release.Name }}-sapi/stock"
+          "Url": "http://{{ .Release.Name }}-sapi.{{ .Release.Namespace }}.svc.cluster.local/stock"
         }
       }
     }
@@ -20,35 +23,67 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: {{ .Release.Name }}-web-features
+  labels:
+    app: {{ .Release.Name }}
+    component: web
 data:
-  Widgetario__Theme: {{ .Values.webTheme | quote }}
+  Widgetario__Theme: {{ .Values.webTheme }}
 ---
 apiVersion: v1
 kind: Service
 metadata:
   name: {{ .Release.Name }}-web
+  labels:
+    app: {{ .Release.Name }}
+    component: web
 spec:
   type: ClusterIP
   selector:
-    app: {{ .Release.Name }}-web
+    app: {{ .Release.Name }}
+    component: web
   ports:
     - name: http
       port: 80
       targetPort: http
 ---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ .Release.Name }}-web
+  labels:
+    app: {{ .Release.Name }}
+    component: web
+spec:
+  rules:
+    - host: {{ .Values.domainName }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ .Release.Name }}-web
+                port:
+                  name: http
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: {{ .Release.Name }}-web
+  labels:
+    app: {{ .Release.Name }}
+    component: web
 spec:
   replicas: {{ .Values.webReplicaCount }}
   selector:
     matchLabels:
-      app: {{ .Release.Name }}-web
+      app: {{ .Release.Name }}
+      component: web
   template:
     metadata:
       labels:
-        app: {{ .Release.Name }}-web
+        app: {{ .Release.Name }}
+        component: web
       annotations:
         prometheus.io/scrape: "true"
         prometheus.io/port: "5001"
@@ -59,13 +94,12 @@ spec:
         runAsGroup: 3000
       containers:
         - name: logger
-          image: alpine:3.14
-          command: ["sh", "-c", "tail -F /logs-ro/app.log"]
+          image: {{ .Values.webLoggerImage }}
+          command: ['sh', '-c', 'tail -F /logs-ro/app.log']
           volumeMounts:
             - name: logs
               mountPath: /logs-ro
               readOnly: true
-
         - name: app
           image: {{ .Values.webImage }}
           ports:
@@ -77,25 +111,23 @@ spec:
           envFrom:
             - configMapRef:
                 name: {{ .Release.Name }}-web-features
-
-{{- if .Values.includeReadiness }}
+          {{- if .Values.includeReadiness }}
           readinessProbe:
             httpGet:
               path: /
               port: http
             periodSeconds: 5
-{{- end }}
-
-{{- if .Values.includeLiveness }}
+            failureThreshold: 1
+          {{- end }}
+          {{- if .Values.includeLiveness }}
           livenessProbe:
             httpGet:
               path: /
               port: http
             initialDelaySeconds: 20
             periodSeconds: 20
-{{- end }}
-
-{{- if .Values.includeResources }}
+          {{- end }}
+          {{- if .Values.includeResources }}
           resources:
             requests:
               cpu: 100m
@@ -103,24 +135,21 @@ spec:
             limits:
               cpu: 200m
               memory: 150Mi
-{{- end }}
-
+          {{- end }}
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
               drop:
                 - all
-
           volumeMounts:
             - name: api-config
               mountPath: /app/secrets
               readOnly: true
             - name: logs
               mountPath: /logs
-
       volumes:
         - name: api-config
           secret:
-            secretName: {{ .Release.Name }}-web-api
+            secretName: {{ .Release.Name }}-web-apiconfig
         - name: logs
           emptyDir: {}

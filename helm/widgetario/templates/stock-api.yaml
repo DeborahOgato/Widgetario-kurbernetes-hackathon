@@ -1,0 +1,99 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ .Release.Name }}-sapi-connection
+  labels:
+    app: {{ .Release.Name }}
+    component: stock-api
+type: Opaque
+stringData:
+  {{- if gt (int .Values.pdbReplicaCount) 1 }}
+  # reads go to the replicated secondary
+  POSTGRES_CONNECTION_STRING: "host={{ .Release.Name }}-pdb-1.{{ .Release.Name }}-pdb.{{ .Release.Namespace }}.svc.cluster.local port=5432 user={{ .Values.pdbUsername }} password={{ .Values.pdbPassword }} dbname=postgres sslmode=disable"
+  {{- else }}
+  # single-node DB (e.g. smoke tests): read from the primary
+  POSTGRES_CONNECTION_STRING: "host={{ .Release.Name }}-pdb-0.{{ .Release.Name }}-pdb.{{ .Release.Namespace }}.svc.cluster.local port=5432 user={{ .Values.pdbUsername }} password={{ .Values.pdbPassword }} dbname=postgres sslmode=disable"
+  {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-sapi
+  labels:
+    app: {{ .Release.Name }}
+    component: stock-api
+spec:
+  type: ClusterIP
+  selector:
+    app: {{ .Release.Name }}
+    component: stock-api
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-sapi
+  labels:
+    app: {{ .Release.Name }}
+    component: stock-api
+spec:
+  replicas: {{ .Values.sapiReplicaCount }}
+  selector:
+    matchLabels:
+      app: {{ .Release.Name }}
+      component: stock-api
+  template:
+    metadata:
+      labels:
+        app: {{ .Release.Name }}
+        component: stock-api
+      annotations:
+        prometheus.io/scrape: "true"
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: app
+          image: {{ .Values.sapiImage }}
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - secretRef:
+                name: {{ .Release.Name }}-sapi-connection
+          {{- if .Values.includeReadiness }}
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 30
+            failureThreshold: 1
+          {{- end }}
+          {{- if .Values.includeLiveness }}
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 60
+          {{- end }}
+          {{- if .Values.includeResources }}
+          resources:
+            requests:
+              cpu: 50m
+              memory: 50Mi
+            limits:
+              cpu: 100m
+              memory: 100Mi
+          {{- end }}
+          securityContext:
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - name: cache
+              mountPath: /cache
+      volumes:
+        - name: cache
+          emptyDir:
+            medium: Memory

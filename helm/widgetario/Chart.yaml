@@ -1,0 +1,6 @@
+apiVersion: v2
+name: widgetario
+description: Widgetario online store — 4-component web app
+type: application
+version: 0.1.0
+appVersion: "21.03"
